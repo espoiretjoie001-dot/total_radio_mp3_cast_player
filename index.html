@@ -374,25 +374,20 @@ playNature = async function (i) {
   natureDownload(x).catch(() => {});
   return originalPlayNature(i);
 };
-  loadNatureSounds();
+loadNatureSounds();
 </script>
 <script>
 const hideStyle=document.createElement('style');
-hideStyle.textContent='.nature-intro,.nature-description,.nature-now,.nature-source,.nature-license,.nature-card small,.nature-card p,[id*="natureNow"],[class*="nature-now"],[class*="nature-source"]{display:none!important}';
+hideStyle.textContent='#tuner .nature-library>p.muted,.nature-now,.nature-card small{display:none!important}';
 document.head.append(hideStyle);
-function hideExtraInfo(){document.querySelectorAll('p,small,span,div').forEach(el=>{if(el.children.length===0&&/Wikimedia|ترخيص مفتوح|ملكية عامة|تسجيل صوتي/.test(el.textContent)){el.style.display='none';if(el.parentElement&&el.parentElement.children.length<=2&&!el.parentElement.querySelector('img'))el.parentElement.style.display='none';}});}
-hideExtraInfo();setInterval(hideExtraInfo,800);
 const natureDB=new Promise((res,rej)=>{const r=indexedDB.open('nature-sounds-db',1);r.onupgradeneeded=()=>r.result.createObjectStore('sounds');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
 async function natureGet(u){const db=await natureDB;return new Promise(res=>{const q=db.transaction('sounds').objectStore('sounds').get(u);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null);});}
 async function naturePut(u,b){const db=await natureDB;return new Promise((res,rej)=>{const q=db.transaction('sounds','readwrite').objectStore('sounds').put(b,u);q.onsuccess=()=>res(true);q.onerror=()=>rej(q.error);});}
 async function natureDownload(x){if(await natureGet(x.url))return true;const r=await fetch(x.url);if(!r.ok)throw new Error('HTTP '+r.status);const b=await r.blob();if(!b.size)throw new Error('ملف فارغ');await naturePut(x.url,b);return true;}
-const dlBtn=document.createElement('button');dlBtn.type='button';dlBtn.className='primary';dlBtn.textContent='⬇ تحميل كل الأصوات مرة واحدة';dlBtn.style.cssText='width:100%;padding:16px;font-size:18px;margin:10px 0;';
-const controls=document.querySelector('.nature-controls');if(controls)controls.prepend(dlBtn);else document.body.prepend(dlBtn);
+const dlBtn=document.createElement('button');dlBtn.type='button';dlBtn.className='primary';dlBtn.textContent='⬇ تحميل كل الأصوات مرة واحدة';dlBtn.style.cssText='width:100%;padding:16px;font-size:18px;margin:10px 0;grid-column:1/-1;';
+document.querySelector('.nature-controls').prepend(dlBtn);
 dlBtn.onclick=async()=>{dlBtn.disabled=true;let done=0,failed=0,err='';for(const x of natureItems){dlBtn.textContent='جارٍ التحميل '+(done+failed+1)+'/'+natureItems.length+' : '+x.title;try{await natureDownload(x);done++;}catch(e){failed++;err=e.message;}}dlBtn.textContent=failed?('تحمل '+done+' وفشل '+failed+' ('+err+') - اضغط للإكمال'):('✓ الأصوات محملة في الهاتف ('+done+')');dlBtn.disabled=false;};
 const originalPlayNature=playNature;
 playNature=async function(i){const x=natureItems[i];if(!x)return;const blob=await natureGet(x.url).catch(()=>null);if(blob){const mainPlaying=!musicAudio.paused||!radioAudio.paused;if(mainPlaying&&!naturePromptBusy){naturePromptBusy=true;const mix=confirm('هل تريد تشغيل صوت الطبيعة مع الصوت الحالي؟ موافق للمزج، إلغاء لإيقاف الصوت الحالي.');naturePromptBusy=false;if(!mix){musicAudio.pause();radioAudio.pause();}}natureCurrent=i;naturePlays=0;natureAudio.pause();natureAudio.src=URL.createObjectURL(blob);natureAudio.volume=+$('natureVolume').value;try{await natureAudio.play();$('naturePlayPause').textContent='⏸ إيقاف مؤقت';$('natureStatus').textContent='يعمل من الهاتف بلا إنترنت: '+x.title;}catch(e){$('natureStatus').textContent='تعذر تشغيل هذا الصوت.';}renderNature();return;}natureDownload(x).catch(()=>{});return originalPlayNature(i);};
 </script>
-<script>
-</script>
-
-</script></body></html>
+</body></html>
