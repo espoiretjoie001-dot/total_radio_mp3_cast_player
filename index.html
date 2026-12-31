@@ -283,5 +283,97 @@ natureAudio.addEventListener('ended',()=>{naturePlays++;let repeat=+$('natureRep
 function askNatureMix(){if(natureAudio.paused||naturePromptBusy)return;naturePromptBusy=true;let keep=confirm('هل تريد أن يستمر صوت الطبيعة مع الصوت الحالي؟ اضغط موافق للاستمرار بالصوتين أو إلغاء لإيقاف صوت الطبيعة.');if(!keep){natureAudio.pause();$('naturePlayPause').textContent='▶ تشغيل';renderNature()}naturePromptBusy=false}
 musicAudio.addEventListener('play',askNatureMix);radioAudio.addEventListener('play',askNatureMix);
 loadNatureSounds();
+  <script>
+// ===== تحميل أصوات الطبيعة مرة واحدة وتخزينها في الهاتف =====
+const natureDB = new Promise((res, rej) => {
+  const r = indexedDB.open('nature-sounds-db', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('sounds');
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+});
+async function natureGet(url) {
+  const db = await natureDB;
+  return new Promise(res => {
+    const q = db.transaction('sounds').objectStore('sounds').get(url);
+    q.onsuccess = () => res(q.result || null);
+    q.onerror = () => res(null);
+  });
+}
+async function naturePut(url, blob) {
+  const db = await natureDB;
+  return new Promise(res => {
+    const q = db.transaction('sounds', 'readwrite').objectStore('sounds').put(blob, url);
+    q.onsuccess = () => res(true);
+    q.onerror = () => res(false);
+  });
+}
+async function natureDownload(x) {
+  if (await natureGet(x.url)) return true;
+  const r = await fetch(x.url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const blob = await r.blob();
+  if (!blob.size) throw new Error('empty');
+  return naturePut(x.url, blob);
+}
+
+// زر تحميل الكل
+const dlBtn = document.createElement('button');
+dlBtn.type = 'button';
+dlBtn.className = 'primary';
+dlBtn.textContent = '⬇ تحميل كل الأصوات مرة واحدة';
+document.querySelector('.nature-controls').append(dlBtn);
+
+dlBtn.onclick = async () => {
+  dlBtn.disabled = true;
+  let done = 0, failed = 0;
+  for (const x of natureItems) {
+    $('natureStatus').textContent = 'جارٍ تحميل: ' + x.title + ' (' + (done + failed + 1) + '/' + natureItems.length + ')';
+    try { await natureDownload(x); done++; }
+    catch (e) { failed++; }
+  }
+  $('natureStatus').textContent = failed
+    ? 'تحمل ' + done + ' صوت، وفشل ' + failed + '. تأكد من الإنترنت وعاود الضغط، اللي تحمل ما غاديش يتعاود.'
+    : '✓ تحملات الأصوات كاملة (' + done + '). دابا تخدم بلا إنترنت.';
+  dlBtn.textContent = failed ? '⬇ إكمال التحميل' : '✓ الأصوات محملة في الهاتف';
+  dlBtn.disabled = false;
+};
+
+// التشغيل من التخزين الداخلي أولاً
+const originalPlayNature = playNature;
+playNature = async function (i) {
+  const x = natureItems[i];
+  if (!x) return;
+  const blob = await natureGet(x.url).catch(() => null);
+  if (blob) {
+    const mainPlaying = !musicAudio.paused || !radioAudio.paused;
+    if (mainPlaying && !naturePromptBusy) {
+      naturePromptBusy = true;
+      const mix = confirm('هل تريد تشغيل صوت الطبيعة مع الصوت الحالي؟ اضغط موافق للمزج أو إلغاء لإيقاف الصوت الحالي.');
+      naturePromptBusy = false;
+      if (!mix) { musicAudio.pause(); radioAudio.pause(); }
+    }
+    natureCurrent = i; naturePlays = 0;
+    natureAudio.pause();
+    natureAudio.src = URL.createObjectURL(blob);
+    natureAudio.volume = +$('natureVolume').value;
+    $('natureNowTitle').textContent = x.title;
+    $('natureNowSource').textContent = 'محمل في الهاتف · بلا إنترنت';
+    $('natureNowArt').style.backgroundImage = 'url("' + x.cover + '")';
+    $('natureNowArt').textContent = '';
+    try {
+      await natureAudio.play();
+      $('naturePlayPause').textContent = '⏸ إيقاف مؤقت';
+      $('natureStatus').textContent = 'يعمل الآن من الهاتف: ' + x.title;
+    } catch (e) {
+      $('natureStatus').textContent = 'تعذر تشغيل هذا الصوت.';
+    }
+    renderNature();
+    return;
+  }
+  // ما زال ما تحملش: شغلو من الإنترنت وحملو في الخلفية للمرة الجاية
+  natureDownload(x).catch(() => {});
+  return originalPlayNature(i);
+};
+</script>
 
 </script></body></html>
