@@ -3,7 +3,6 @@ package com.radio.mp3player
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.graphics.BitmapFactory
 import android.content.Intent
 import android.content.ContentUris
 import android.content.pm.PackageManager
@@ -26,17 +25,18 @@ import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
-    private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
     private lateinit var mediaSession: MediaSessionCompat
-    private var mediaDuration = 0L
+    private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+    private val scanExecutor = Executors.newSingleThreadExecutor()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        initMediaSession()
+        createMediaSession()
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -64,40 +64,40 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("file:///android_asset/www/index.html")
     }
 
-    private fun initMediaSession() {
+    private fun createMediaSession() {
         mediaSession = MediaSessionCompat(this, TAG).apply {
-            setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS)
             setCallback(object : MediaSessionCompat.Callback() {
-                override fun onPlay() = sendPlayerCommand("play")
-                override fun onPause() = sendPlayerCommand("pause")
-                override fun onSkipToNext() = sendPlayerCommand("next")
-                override fun onSkipToPrevious() = sendPlayerCommand("previous")
-                override fun onSeekTo(pos: Long) { sendPlayerCommand("seek", pos.toString()) }
+                override fun onPlay() = sendMediaCommand("play")
+                override fun onPause() = sendMediaCommand("pause")
+                override fun onSkipToNext() = sendMediaCommand("next")
+                override fun onSkipToPrevious() = sendMediaCommand("previous")
+                override fun onSeekTo(pos: Long) = sendMediaCommand("seek", pos)
             })
-            val icon = BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
-            setMetadata(MediaMetadataCompat.Builder()
-                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, "Radio Mp3 Player")
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "Radio Mp3 Player")
-                .putBitmap(MediaMetadataCompat.METADATA_KEY_ART, icon)
-                .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, icon)
-                .build())
+            setFlags(MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS or MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS)
             isActive = true
-            setPlaybackState(PlaybackStateCompat.Builder()
-                .setActions(PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SEEK_TO)
-                .setState(PlaybackStateCompat.STATE_PAUSED, 0L, 1f)
-                .build())
+        }
+        mediaSession.setMetadata(MediaMetadataCompat.Builder()
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, "Radio Mp3 Player")
+            .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "Radio Mp3 Player")
+            .build())
+        updateSessionState(false, 0L, 0L, 1f)
+    }
+
+    private fun sendMediaCommand(command: String, value: Long = 0L) {
+        if (!::webView.isInitialized) return
+        runOnUiThread {
+            val js = "window.__nativeMediaCommand && window.__nativeMediaCommand('$command',$value)"
+            webView.evaluateJavascript(js, null)
         }
     }
 
-    private fun sendPlayerCommand(command: String, value: String? = null) {
-        runOnUiThread {
-            if (!::webView.isInitialized) return@runOnUiThread
-            val js = when (command) {
-                "seek" -> "window.__nativeMediaCommand && window.__nativeMediaCommand('seek', ${value ?: "0"})"
-                else -> "window.__nativeMediaCommand && window.__nativeMediaCommand('$command')"
-            }
-            webView.evaluateJavascript(js, null)
-        }
+    private fun updateSessionState(playing: Boolean, positionMs: Long, durationMs: Long, speed: Float) {
+        val actions = PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or
+            PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+            PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SEEK_TO
+        val state = if (playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
+        mediaSession.setPlaybackState(PlaybackStateCompat.Builder()
+            .setActions(actions).setState(state, positionMs.coerceAtLeast(0L), speed.coerceIn(0f, 4f)).build())
     }
 
     private fun hasAudioPermission(): Boolean {
@@ -115,57 +115,51 @@ class MainActivity : AppCompatActivity() {
         }
         @JavascriptInterface fun updateMediaMetadata(title: String?, artist: String?) {
             runOnUiThread {
-                if (!::mediaSession.isInitialized) return@runOnUiThread
-                val icon = BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
                 mediaSession.setMetadata(MediaMetadataCompat.Builder()
-                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title?.take(200) ?: "Radio Mp3 Player")
-                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist?.take(200) ?: "Radio Mp3 Player")
-                    .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "Radio Mp3 Player")
-                    .putBitmap(MediaMetadataCompat.METADATA_KEY_ART, icon)
-                    .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, icon)
+                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title?.take(256) ?: "Radio Mp3 Player")
+                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist?.take(256) ?: "Radio Mp3 Player")
                     .build())
-                mediaSession.isActive = true
             }
         }
         @JavascriptInterface fun updateMediaPlayback(playing: Boolean, positionMs: Long, durationMs: Long, speed: Float) {
-            runOnUiThread {
-                if (!::mediaSession.isInitialized) return@runOnUiThread
-                val actions = PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_PLAY_PAUSE or PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or PlaybackStateCompat.ACTION_SEEK_TO
-                val state = if (playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED
-                val safePosition = positionMs.coerceAtLeast(0L)
-                val builder = PlaybackStateCompat.Builder().setActions(actions).setState(state, safePosition, if (speed > 0f) speed else 1f)
-                if (durationMs > 0L) builder.setBufferedPosition(durationMs)
-                mediaSession.setPlaybackState(builder.build())
-                mediaDuration = durationMs
-                mediaSession.isActive = true
+            runOnUiThread { updateSessionState(playing, positionMs, durationMs, speed) }
+        }
+        @JavascriptInterface fun scanAudioAsync() {
+            if (!hasAudioPermission()) {
+                webView.post { webView.evaluateJavascript("window.onAudioScanResult && window.onAudioScanResult('[]')", null) }
+                return
+            }
+            scanExecutor.execute {
+                val json = scanAudioFiles()
+                val quoted = JSONObject.quote(json)
+                webView.post { webView.evaluateJavascript("window.onAudioScanResult && window.onAudioScanResult($quoted)", null) }
             }
         }
+    }
 
-        @JavascriptInterface fun scanAudio(): String {
-            if (!hasAudioPermission()) return "[]"
-            val result = JSONArray()
-            val collection = if (Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL) else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.MIME_TYPE, MediaStore.Audio.Media.RELATIVE_PATH)
-            val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} > 0"
-            try {
-                contentResolver.query(collection, projection, selection, null, null)?.use { c: Cursor ->
-                    val idCol=c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                    val nameCol=c.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
-                    val sizeCol=c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
-                    val durationCol=c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-                    val mimeCol=c.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
-                    val pathCol=c.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
-                    while(c.moveToNext()) {
-                        val id=c.getLong(idCol)
-                        val uri=ContentUris.withAppendedId(collection,id)
-                        result.put(JSONObject().put("id",id).put("uri",uri.toString()).put("name",c.getString(nameCol) ?: "Audio $id")
-                            .put("size",c.getLong(sizeCol)).put("duration",c.getLong(durationCol))
-                            .put("type",c.getString(mimeCol) ?: "audio/*").put("path",if(pathCol>=0)c.getString(pathCol) ?: "" else ""))
-                    }
+    private fun scanAudioFiles(): String {
+        val result = JSONArray()
+        val collection = if (Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL) else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.MIME_TYPE, MediaStore.Audio.Media.RELATIVE_PATH)
+        val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 OR ${MediaStore.Audio.Media.DURATION} > 0"
+        try {
+            contentResolver.query(collection, projection, selection, null, null)?.use { c: Cursor ->
+                val idCol=c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                val nameCol=c.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+                val sizeCol=c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+                val durationCol=c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+                val mimeCol=c.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
+                val pathCol=c.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                while(c.moveToNext()) {
+                    val id=c.getLong(idCol)
+                    val uri=ContentUris.withAppendedId(collection,id)
+                    result.put(JSONObject().put("id",id).put("uri",uri.toString()).put("name",c.getString(nameCol) ?: "Audio $id")
+                        .put("size",c.getLong(sizeCol)).put("duration",c.getLong(durationCol))
+                        .put("type",c.getString(mimeCol) ?: "audio/*").put("path",if(pathCol>=0)c.getString(pathCol) ?: "" else ""))
                 }
-            } catch (e: Exception) { Log.e(TAG,"Audio scan failed",e) }
-            return result.toString()
-        }
+            }
+        } catch (e: Exception) { Log.e(TAG,"Audio scan failed",e) }
+        return result.toString()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -194,6 +188,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         if (::mediaSession.isInitialized) { mediaSession.isActive = false; mediaSession.release() }
+        scanExecutor.shutdown()
         if (::webView.isInitialized) webView.destroy()
         super.onDestroy()
     }
