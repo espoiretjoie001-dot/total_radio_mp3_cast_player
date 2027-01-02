@@ -38,7 +38,5 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.media:media:1.7.0")
     implementation("com.google.android.material:material:1.11.0")
-    
-    // هذا هو السطر اللي يحل مشكلة DocumentFile
     implementation("androidx.documentfile:documentfile:1.0.1")
 }
