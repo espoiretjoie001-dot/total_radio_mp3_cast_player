@@ -11,13 +11,9 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import android.support.v4.media.session.MediaSessionCompat
 import androidx.media.app.NotificationCompat as MediaNotificationCompat
+import android.support.v4.media.session.MediaSessionCompat
 
-/**
- * خدمة أمامية (Foreground Service) تُبقي التطبيق حياً في الخلفية
- * وتعرض إشعار MediaStyle مع أزرار التحكم.
- */
 class RadioPlaybackService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -35,7 +31,11 @@ class RadioPlaybackService : Service() {
 
         val notification = buildNotification(title, artist, playing, sessionToken)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            startForeground(
+                NOTIF_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
         } else {
             startForeground(NOTIF_ID, notification)
         }
