@@ -40,6 +40,17 @@
 
         </activity>
 
+        <!-- خدمة التشغيل الأمامية -->
+        <service
+            android:name=".RadioPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- مستقبل أوامر أزرار الإشعار -->
+        <receiver
+            android:name=".MediaCommandReceiver"
+            android:exported="false" />
+
     </application>
 
 </manifest>
